@@ -60,7 +60,14 @@ def run_profile(profile, seen):
         return 0
 
     offers = collect_offers(profile)
-    relevant = [o for o in offers if profile["is_relevant"](o)]
+    relevant = []
+    for o in offers:
+        reason = profile["rejection_reason"](o)
+        if reason is None:
+            relevant.append(o)
+        else:
+            logger.info("[%s] rejetée (%s) : %s — %s",
+                        profile["name"], reason, o.get("title"), o.get("city"))
     logger.info("[%s] %d offre(s) pertinente(s) sur %d récupérée(s)",
                 profile["name"], len(relevant), len(offers))
 
