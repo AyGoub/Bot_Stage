@@ -3,7 +3,12 @@ name: Veille CDI PAM + stages PFE cyber
 on:
   schedule:
     - cron: "*/30 * * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Mode test : envoie un message de test dans chaque salon Discord, sans notifier d'offres"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -33,6 +38,7 @@ jobs:
           FRANCE_TRAVAIL_CLIENT_SECRET: ${{ secrets.FRANCE_TRAVAIL_CLIENT_SECRET }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_WEBHOOK_URL_STAGE: ${{ secrets.DISCORD_WEBHOOK_URL_STAGE }}
+          BOT_TEST_MODE: ${{ inputs.test && '1' || '0' }}
         run: python main.py
 
       - name: Commit seen_offers.json si modifié

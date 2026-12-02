@@ -52,3 +52,31 @@ def send_offer(offer, profile):
 
     resp = requests.post(webhook_url, json={"embeds": [embed]}, timeout=15)
     resp.raise_for_status()
+
+
+def describe_webhook(profile):
+    """Interroge Discord pour savoir où publie le webhook du profil (nom du
+    webhook, id du salon et du serveur). Le token n'est jamais loggé."""
+    webhook_url = os.environ.get(profile["webhook_env"])
+    if not webhook_url:
+        return f"{profile['webhook_env']} non configuré"
+    resp = requests.get(webhook_url, timeout=15)
+    if resp.status_code != 200:
+        return f"webhook invalide ou supprimé (HTTP {resp.status_code})"
+    data = resp.json()
+    return (f"webhook {data.get('name')!r} -> salon id {data.get('channel_id')} "
+            f"(serveur id {data.get('guild_id')}) — lien : "
+            f"https://discord.com/channels/{data.get('guild_id')}/{data.get('channel_id')}")
+
+
+def send_test_message(profile):
+    """Message de test, pour vérifier qu'un salon reçoit bien les alertes."""
+    webhook_url = os.environ.get(profile["webhook_env"])
+    if not webhook_url:
+        raise RuntimeError(f"{profile['webhook_env']} non configuré")
+    resp = requests.post(
+        webhook_url,
+        json={"content": f"✅ Test du bot de veille : ce salon reçoit les alertes **{profile['label']}**."},
+        timeout=15,
+    )
+    resp.raise_for_status()

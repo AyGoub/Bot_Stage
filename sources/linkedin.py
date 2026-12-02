@@ -28,6 +28,7 @@ Limites connues :
 """
 import logging
 import time
+from collections import Counter
 
 import requests
 from bs4 import BeautifulSoup
@@ -60,8 +61,10 @@ def _extract_job_id(urn):
 def _search_one_term(term, location, profile):
     offers = []
     start = 0
+    stats = Counter()
+    max_results = profile.get("linkedin_max_results", MAX_RESULTS_PER_TERM)
 
-    while start < MAX_RESULTS_PER_TERM:
+    while start < max_results:
         params = {
             "keywords": term,
             "location": location,
@@ -93,9 +96,13 @@ def _search_one_term(term, location, profile):
             # Pas de description sur cet endpoint : on filtre tôt sur le
             # titre pour éviter d'accumuler des offres hors sujet.
             city = location_tag.get_text(strip=True) if location_tag else ""
+            stats["cartes"] += 1
             if profile["contract"] == "stage" and not looks_like_internship(title):
+                stats["pas un stage"] += 1
                 continue
-            if not profile["is_relevant"]({"title": title, "city": city}):
+            reason = profile["rejection_reason"]({"title": title, "city": city})
+            if reason is not None:
+                stats[reason.split(" (")[0].split(" [")[0]] += 1
                 continue
             offers.append({
                 "id": job_id,
@@ -112,6 +119,8 @@ def _search_one_term(term, location, profile):
         start += PAGE_SIZE
         time.sleep(REQUEST_DELAY_SECONDS)
 
+    logger.info("LinkedIn [%s] %r / %r : %d gardée(s), détail %s",
+                profile["name"], term, location, len(offers), dict(stats))
     return offers
 
 

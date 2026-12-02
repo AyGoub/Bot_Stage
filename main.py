@@ -86,10 +86,31 @@ def run_profile(profile, seen):
     return new_count
 
 
+def run_test_mode():
+    """BOT_TEST_MODE=1 : pour chaque profil, affiche le salon Discord visé
+    par le webhook et y envoie un message de test. Aucune offre n'est
+    notifiée et seen_offers.json n'est pas modifié."""
+    for profile in PROFILES:
+        try:
+            logger.info("[%s] %s", profile["name"], notifier.describe_webhook(profile))
+            notifier.send_test_message(profile)
+            logger.info("[%s] message de test envoyé", profile["name"])
+        except Exception:
+            logger.exception("[%s] échec du test du webhook", profile["name"])
+
+
 def main():
+    if os.environ.get("BOT_TEST_MODE") == "1":
+        run_test_mode()
+        return
+
     seen = load_seen()
     total_new = 0
     for profile in PROFILES:
+        try:
+            logger.info("[%s] salon Discord : %s", profile["name"], notifier.describe_webhook(profile))
+        except Exception:
+            logger.exception("[%s] impossible d'interroger le webhook", profile["name"])
         total_new += run_profile(profile, seen)
 
     if total_new:

@@ -285,7 +285,12 @@ PROFILES = [
         "rejection_reason": stage_rejection_reason,
         "france_travail_params": {"region": "11"},  # Île-de-France
         "apec_lieux": [],
-        "linkedin_locations": ["Île-de-France, France"],
+        # Recherche sur "France" puis filtre Île-de-France côté client
+        # (is_in_ile_de_france) : la recherche directe sur "Île-de-France,
+        # France" ne renvoyait aucun stage. "France" est le réglage qui
+        # fonctionnait avec l'ancienne version du bot.
+        "linkedin_locations": ["France"],
+        "linkedin_max_results": 100,
     },
 ]
 
