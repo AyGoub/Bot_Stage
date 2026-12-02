@@ -213,38 +213,50 @@ def is_in_ile_de_france(city):
     return bool(re.search(r"(?<!\d)(" + "|".join(IDF_DEPARTMENTS) + r")(?!\d)", c))
 
 
-def is_relevant_pam(offer):
+def pam_rejection_reason(offer):
+    """Raison du rejet d'une offre pour le profil CDI PAM, ou None si elle
+    est retenue. Les raisons sont loggées pour comprendre les rejets."""
     title = offer.get("title") or ""
     text = f"{title} {offer.get('description') or ''}"
     if not _contains_any_keyword(text, PAM_INCLUDE_KEYWORDS):
-        return False
+        return "aucun mot-clé PAM"
     if _contains_any_keyword(title, PAM_EXCLUDE_TITLE_KEYWORDS):
-        return False
+        return "titre exclu (stage/CDD/freelance...)"
     if _contains_any_keyword(text, PAM_EXCLUDE_ANYWHERE_KEYWORDS):
-        return False
+        return "texte exclu (alternance/stage...)"
     if _VIE_ACRONYM_RE.search(title):
-        return False
-    return True
+        return "VIE"
+    return None
 
 
-def is_relevant_stage(offer):
+def is_relevant_pam(offer):
+    return pam_rejection_reason(offer) is None
+
+
+def stage_rejection_reason(offer):
+    """Raison du rejet d'une offre pour le profil stage, ou None si elle
+    est retenue. Les raisons sont loggées pour comprendre les rejets."""
     title = offer.get("title") or ""
     description = offer.get("description") or ""
     text = f"{title} {description}"
     if not _contains_any_keyword(text, STAGE_INCLUDE_KEYWORDS):
-        return False
+        return "aucun mot-clé cyber"
     if _contains_any_keyword(text, STAGE_EXCLUDE_ANYWHERE_KEYWORDS):
-        return False
+        return "alternance/apprentissage"
     if _VIE_ACRONYM_RE.search(title):
-        return False
-    durations = extract_duration_months(f"{title} {description}")
+        return "VIE"
+    durations = extract_duration_months(text)
     if durations and not any(
         STAGE_MIN_DURATION_MONTHS <= d <= STAGE_MAX_DURATION_MONTHS for d in durations
     ):
-        return False
+        return f"durée hors cible {sorted(set(durations))} mois"
     if not is_in_ile_de_france(offer.get("city")):
-        return False
-    return True
+        return f"hors Île-de-France ({offer.get('city')})"
+    return None
+
+
+def is_relevant_stage(offer):
+    return stage_rejection_reason(offer) is None
 
 
 # ===========================================================================
@@ -258,6 +270,7 @@ PROFILES = [
         "contract": "cdi",
         "search_terms": PAM_SEARCH_TERMS,
         "is_relevant": is_relevant_pam,
+        "rejection_reason": pam_rejection_reason,
         "france_travail_params": {},
         "apec_lieux": [],
         "linkedin_locations": ["France", "Switzerland", "Luxembourg"],
@@ -269,9 +282,15 @@ PROFILES = [
         "contract": "stage",
         "search_terms": STAGE_SEARCH_TERMS,
         "is_relevant": is_relevant_stage,
+        "rejection_reason": stage_rejection_reason,
         "france_travail_params": {"region": "11"},  # Île-de-France
         "apec_lieux": [],
-        "linkedin_locations": ["Île-de-France, France"],
+        # Recherche sur "France" puis filtre Île-de-France côté client
+        # (is_in_ile_de_france) : la recherche directe sur "Île-de-France,
+        # France" ne renvoyait aucun stage. "France" est le réglage qui
+        # fonctionnait avec l'ancienne version du bot.
+        "linkedin_locations": ["France"],
+        "linkedin_max_results": 100,
     },
 ]
 

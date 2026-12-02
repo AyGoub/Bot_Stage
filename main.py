@@ -60,7 +60,14 @@ def run_profile(profile, seen):
         return 0
 
     offers = collect_offers(profile)
-    relevant = [o for o in offers if profile["is_relevant"](o)]
+    relevant = []
+    for o in offers:
+        reason = profile["rejection_reason"](o)
+        if reason is None:
+            relevant.append(o)
+        else:
+            logger.info("[%s] rejetée (%s) : %s — %s",
+                        profile["name"], reason, o.get("title"), o.get("city"))
     logger.info("[%s] %d offre(s) pertinente(s) sur %d récupérée(s)",
                 profile["name"], len(relevant), len(offers))
 
@@ -79,10 +86,31 @@ def run_profile(profile, seen):
     return new_count
 
 
+def run_test_mode():
+    """BOT_TEST_MODE=1 : pour chaque profil, affiche le salon Discord visé
+    par le webhook et y envoie un message de test. Aucune offre n'est
+    notifiée et seen_offers.json n'est pas modifié."""
+    for profile in PROFILES:
+        try:
+            logger.info("[%s] %s", profile["name"], notifier.describe_webhook(profile))
+            notifier.send_test_message(profile)
+            logger.info("[%s] message de test envoyé", profile["name"])
+        except Exception:
+            logger.exception("[%s] échec du test du webhook", profile["name"])
+
+
 def main():
+    if os.environ.get("BOT_TEST_MODE") == "1":
+        run_test_mode()
+        return
+
     seen = load_seen()
     total_new = 0
     for profile in PROFILES:
+        try:
+            logger.info("[%s] salon Discord : %s", profile["name"], notifier.describe_webhook(profile))
+        except Exception:
+            logger.exception("[%s] impossible d'interroger le webhook", profile["name"])
         total_new += run_profile(profile, seen)
 
     if total_new:
