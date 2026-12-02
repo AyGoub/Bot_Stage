@@ -5,13 +5,15 @@ Source LinkedIn — endpoint public "guest" (recherche d'offres sans connexion).
         ?keywords=...&location=...&f_JT=F&start=...
 
 Renvoie du HTML pré-rendu (pas de JS à exécuter), utilisable en simple
-requests + BeautifulSoup. f_JT=F filtre sur le type de poste "Full-time"
-(LinkedIn ne distingue pas CDI/CDD : le filtre de config.is_relevant exclut
-ensuite les titres contenant stage/CDD/freelance/etc.).
+requests + BeautifulSoup. Selon le profil (config.PROFILES) :
+  - "cdi"   : f_JT=F ("Full-time"). LinkedIn ne distingue pas CDI/CDD : le
+    filtre du profil exclut les titres contenant stage/CDD/freelance/etc.
+  - "stage" : f_JT=I ("Internship"), plus un filtre défensif exigeant un
+    indice de stage dans le titre (config.looks_like_internship).
 
-Une recherche est faite pour chaque terme ET chaque pays de
-config.LINKEDIN_LOCATIONS (France, Suisse, Luxembourg) : c'est la seule
-source qui couvre la Suisse et le Luxembourg.
+Une recherche est faite pour chaque terme ET chaque lieu de
+profile["linkedin_locations"] : c'est la seule source qui couvre la Suisse
+et le Luxembourg.
 
 Limites connues :
   - Les cartes de résultats n'exposent que le titre, l'entreprise, la ville
@@ -30,7 +32,7 @@ import time
 import requests
 from bs4 import BeautifulSoup
 
-from config import LINKEDIN_LOCATIONS, LINKEDIN_SEARCH_TERMS, is_relevant
+from config import looks_like_internship
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +46,7 @@ HEADERS = {
     "Accept-Language": "fr-FR,fr;q=0.9",
 }
 
+JOB_TYPES = {"cdi": "F", "stage": "I"}  # Full-time / Internship
 PAGE_SIZE = 10  # taille de page réelle de l'endpoint, non configurable (voir docstring)
 MAX_RESULTS_PER_TERM = 50  # garde-fou (= 5 pages / terme / pays ; requêtes PAM très ciblées)
 REQUEST_DELAY_SECONDS = 1.5  # délai raisonnable entre requêtes
@@ -54,7 +57,7 @@ def _extract_job_id(urn):
     return urn or None
 
 
-def _search_one_term(term, location):
+def _search_one_term(term, location, profile):
     offers = []
     start = 0
 
@@ -62,7 +65,7 @@ def _search_one_term(term, location):
         params = {
             "keywords": term,
             "location": location,
-            "f_JT": "F",  # Full-time
+            "f_JT": JOB_TYPES[profile["contract"]],
             "start": start,
         }
         resp = requests.get(SEARCH_URL, params=params, headers=HEADERS, timeout=20)
@@ -89,13 +92,16 @@ def _search_one_term(term, location):
             title = title_tag.get_text(strip=True) if title_tag else ""
             # Pas de description sur cet endpoint : on filtre tôt sur le
             # titre pour éviter d'accumuler des offres hors sujet.
-            if not is_relevant(title):
+            city = location_tag.get_text(strip=True) if location_tag else ""
+            if profile["contract"] == "stage" and not looks_like_internship(title):
+                continue
+            if not profile["is_relevant"]({"title": title, "city": city}):
                 continue
             offers.append({
                 "id": job_id,
                 "title": title,
                 "company": company_tag.get_text(strip=True) if company_tag else "",
-                "city": location_tag.get_text(strip=True) if location_tag else "",
+                "city": city,
                 "url": link_tag["href"].split("?")[0] if link_tag and link_tag.get("href") else "",
                 "published_date": date_tag.get("datetime") if date_tag else None,
             })
@@ -109,14 +115,14 @@ def _search_one_term(term, location):
     return offers
 
 
-def fetch_offers():
+def fetch_offers(profile):
     all_offers = {}
-    for location in LINKEDIN_LOCATIONS:
-        for term in LINKEDIN_SEARCH_TERMS:
+    for location in profile["linkedin_locations"]:
+        for term in profile["search_terms"]:
             if not term or not term.strip():
                 continue
             try:
-                for o in _search_one_term(term, location):
+                for o in _search_one_term(term, location, profile):
                     all_offers[o["id"]] = o
             except Exception:
                 logger.exception("LinkedIn: échec de la recherche pour %r / %r", term, location)

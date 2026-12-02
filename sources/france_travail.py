@@ -8,9 +8,13 @@ Identifiants attendus dans les variables d'environnement :
   - FRANCE_TRAVAIL_CLIENT_ID
   - FRANCE_TRAVAIL_CLIENT_SECRET
 
-Filtre contrat : on passe typeContrat=CDI directement à l'API (code
-présent dans le référentiel GET .../v2/referentiel/typesContrats). France
-Travail ne couvre que la France.
+Filtre contrat, selon le profil (config.PROFILES) :
+  - "cdi"   : typeContrat=CDI passé directement à l'API.
+  - "stage" : il n'existe PAS de code "Stage" dans le référentiel
+    typeContrat (un stage n'est légalement pas un contrat de travail ;
+    typeContrat=STG renvoie une erreur 400, vérifié le 2026-07-11). On
+    filtre donc côté client sur "stage"/"stagiaire"/"pfe" dans le titre.
+France Travail ne couvre que la France.
 """
 import logging
 import os
@@ -18,7 +22,7 @@ import time
 
 import requests
 
-from config import FRANCE_TRAVAIL_LOCATION_PARAMS, FRANCE_TRAVAIL_SEARCH_TERMS
+from config import looks_like_internship
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +62,7 @@ def _get_access_token(client_id, client_secret):
     return _token_cache["access_token"]
 
 
-def _search_one_term(token, mots_cles):
+def _search_one_term(token, mots_cles, extra_params):
     headers = {"Authorization": f"Bearer {token}"}
     offers_by_id = {}
     start = 0
@@ -66,8 +70,7 @@ def _search_one_term(token, mots_cles):
     while start < MAX_RESULTS_PER_TERM:
         params = {
             "motsCles": mots_cles,
-            "typeContrat": CONTRACT_TYPE,
-            **FRANCE_TRAVAIL_LOCATION_PARAMS,
+            **extra_params,
         }
         req_headers = dict(headers)
         req_headers["Range"] = f"offres={start}-{start + PAGE_SIZE - 1}"
@@ -108,7 +111,7 @@ def _search_one_term(token, mots_cles):
     return offers_by_id
 
 
-def fetch_offers():
+def fetch_offers(profile):
     client_id = os.environ.get("FRANCE_TRAVAIL_CLIENT_ID")
     client_secret = os.environ.get("FRANCE_TRAVAIL_CLIENT_SECRET")
     if not client_id or not client_secret:
@@ -119,19 +122,26 @@ def fetch_offers():
 
     token = _get_access_token(client_id, client_secret)
 
+    is_cdi = profile["contract"] == "cdi"
+    extra_params = dict(profile.get("france_travail_params") or {})
+    if is_cdi:
+        extra_params["typeContrat"] = CONTRACT_TYPE
+
     all_offers = {}
-    for term in FRANCE_TRAVAIL_SEARCH_TERMS:
+    for term in profile["search_terms"]:
         if not term or not term.strip():
             continue
         try:
-            all_offers.update(_search_one_term(token, term))
+            all_offers.update(_search_one_term(token, term, extra_params))
         except Exception:
             logger.exception("France Travail: échec de la recherche pour le terme %r", term)
         time.sleep(REQUEST_DELAY_SECONDS)
 
     normalized = []
     for offer_id, o in all_offers.items():
-        if o.get("typeContrat") and o["typeContrat"] != CONTRACT_TYPE:
+        if is_cdi and o.get("typeContrat") and o["typeContrat"] != CONTRACT_TYPE:
+            continue
+        if not is_cdi and not looks_like_internship(o.get("intitule", "")):
             continue
         entreprise = o.get("entreprise") or {}
         lieu = o.get("lieuTravail") or {}

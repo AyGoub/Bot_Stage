@@ -21,18 +21,20 @@ SOURCE_LABELS = {
 }
 
 
-def send_offer(offer):
-    webhook_url = os.environ.get("DISCORD_WEBHOOK_URL")
+def send_offer(offer, profile):
+    """Envoie l'offre dans le salon Discord du profil (un webhook par salon)."""
+    webhook_env = profile["webhook_env"]
+    webhook_url = os.environ.get(webhook_env)
     if not webhook_url:
         # Lève une exception plutôt que d'ignorer silencieusement : main.py
         # ne doit marquer une offre comme "vue" que si elle a vraiment été
         # notifiée, sinon une offre pertinente serait perdue définitivement
         # si le webhook n'est pas encore configuré au moment du run.
-        raise RuntimeError("DISCORD_WEBHOOK_URL non configuré")
+        raise RuntimeError(f"{webhook_env} non configuré")
 
     source = offer.get("source", "")
     embed = {
-        "title": (offer.get("title") or "Offre CDI")[:256],
+        "title": (offer.get("title") or f"Offre — {profile['label']}")[:256],
         "url": offer.get("url") or None,
         "color": SOURCE_COLORS.get(source, 0x2ECC71),
         "fields": [
