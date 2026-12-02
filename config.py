@@ -1,19 +1,21 @@
 """
-Configuration éditable du bot de veille CDI — Consultant PAM / CyberArk.
+Configuration éditable du bot de veille.
 
-Cible : offres en CDI de consultant / ingénieur PAM (Privileged Access
-Management), CyberArk en priorité, en France, en Suisse et au Luxembourg.
-Modifiez ce fichier pour ajuster le ciblage (mots-clés, pays, exclusions)
+Le bot gère plusieurs "profils" de veille, chacun envoyé dans son propre
+salon Discord (un webhook par salon) :
+
+  - "cdi_pam"   : CDI consultant PAM / CyberArk — France, Suisse, Luxembourg
+  - "stage_pfe" : stage PFE cybersécurité de 6 mois — Île-de-France
+
+Modifiez ce fichier pour ajuster le ciblage (mots-clés, zone, exclusions)
 sans toucher au reste du code.
 """
 import re
 
-# ---------------------------------------------------------------------------
-# Termes de recherche envoyés à chaque source. Une requête est faite par
-# terme et par source ; les résultats sont fusionnés puis dédupliqués avant
-# d'être passés au filtre de pertinence ci-dessous.
-# ---------------------------------------------------------------------------
-SEARCH_TERMS = [
+# ===========================================================================
+# Profil 1 — CDI consultant PAM / CyberArk (France, Suisse, Luxembourg)
+# ===========================================================================
+PAM_SEARCH_TERMS = [
     "CyberArk",
     "consultant CyberArk",
     "consultant PAM",
@@ -27,33 +29,7 @@ SEARCH_TERMS = [
     "BeyondTrust",
 ]
 
-FRANCE_TRAVAIL_SEARCH_TERMS = SEARCH_TERMS
-APEC_SEARCH_TERMS = SEARCH_TERMS
-LINKEDIN_SEARCH_TERMS = SEARCH_TERMS
-
-# ---------------------------------------------------------------------------
-# Filtre géographique.
-# ---------------------------------------------------------------------------
-# France Travail : France uniquement. Dict fusionné dans les paramètres de
-# la requête HTTP, par exemple {"departement": "75"}. Vide = toute la France.
-FRANCE_TRAVAIL_LOCATION_PARAMS = {}
-
-# APEC : France uniquement. Liste de codes "lieu" internes APEC (vide =
-# toute la France).
-APEC_LOCATION_FILTER = []
-
-# LinkedIn : une recherche est faite par pays de cette liste (texte libre
-# tel que tapé dans le champ "lieu" de LinkedIn). C'est la source qui
-# couvre la Suisse et le Luxembourg.
-LINKEDIN_LOCATIONS = ["France", "Switzerland", "Luxembourg"]
-
-# ---------------------------------------------------------------------------
-# Filtrage de pertinence (appliqué sur titre + description quand disponible)
-# ---------------------------------------------------------------------------
-
-# Une offre est retenue seulement si son texte contient au moins un de ces
-# termes (insensible à la casse, mot entier).
-INCLUDE_KEYWORDS = [
+PAM_INCLUDE_KEYWORDS = [
     "cyberark",
     "pam",
     "privileged access",
@@ -75,10 +51,9 @@ INCLUDE_KEYWORDS = [
     "bastion d'administration",
 ]
 
-# Termes exclus s'ils apparaissent dans le TITRE de l'offre (pas dans la
-# description, où "stage", "CDD"... peuvent apparaître dans un CDI, ex:
-# "accueil de stagiaires dans l'équipe").
-EXCLUDE_TITLE_KEYWORDS = [
+# Exclus s'ils apparaissent dans le TITRE (pas dans la description, où
+# "stage", "CDD"... peuvent apparaître dans un vrai CDI).
+PAM_EXCLUDE_TITLE_KEYWORDS = [
     "stage",
     "stagiaire",
     "intern",
@@ -104,9 +79,8 @@ EXCLUDE_TITLE_KEYWORDS = [
     "volontariat international",
 ]
 
-# Termes exclus s'ils apparaissent n'importe où (titre + description) :
-# ce ne sont clairement pas des CDI.
-EXCLUDE_ANYWHERE_KEYWORDS = [
+# Exclus s'ils apparaissent n'importe où (titre + description).
+PAM_EXCLUDE_ANYWHERE_KEYWORDS = [
     "contrat de professionnalisation",
     "volontariat international",
     "offre de stage",
@@ -114,17 +88,95 @@ EXCLUDE_ANYWHERE_KEYWORDS = [
     "en alternance",
 ]
 
-# "VIE" (Volontariat International en Entreprise) en majuscules dans le
-# titre ; contrôle sensible à la casse car "vie" est un mot français courant.
-_VIE_ACRONYM_RE = re.compile(r"\bVIE\b")
+# ===========================================================================
+# Profil 2 — Stage PFE cybersécurité 6 mois (Île-de-France)
+# ===========================================================================
+STAGE_SEARCH_TERMS = [
+    "stage cybersécurité",
+    "stage cybersecurity",
+    "stage sécurité informatique",
+    "stage pentest",
+    "stage SOC",
+    "stage GRC",
+    "stage red team",
+    "stage sécurité offensive",
+    "stage IAM",
+    "cybersecurity intern",
+    "cybersécurité",
+    "pentest",
+]
 
+STAGE_INCLUDE_KEYWORDS = [
+    "cybersécurité",
+    "cybersecurite",
+    "cybersecurity",
+    "cyber sécurité",
+    "cyber",
+    "sécurité informatique",
+    "sécurité des systèmes d'information",
+    "sécurité si",
+    "ssi",
+    "sécurité réseau",
+    "sécurité des données",
+    "pentest",
+    "pentester",
+    "pénétration",
+    "penetration",
+    "red team",
+    "redteam",
+    "purple team",
+    "blue team",
+    "offensive",
+    "ethical hacking",
+    "intrusion",
+    "vulnérabilité informatique",
+    "vulnérabilités de sécurité",
+    "soc",
+    "grc",
+    "iso 27001",
+    "iam",
+    "pam",
+    "cyberark",
+]
+
+STAGE_EXCLUDE_ANYWHERE_KEYWORDS = [
+    "alternance",
+    "apprentissage",
+    "contrat de professionnalisation",
+    "volontariat international",
+]
+
+# Durée de stage visée, en mois. Une offre dont la description mentionne
+# des durées toutes en dehors de cette fourchette est exclue. Sans durée
+# détectée, l'offre est conservée (mieux vaut un faux positif qu'un raté).
+STAGE_MIN_DURATION_MONTHS = 6
+STAGE_MAX_DURATION_MONTHS = 6
+
+# Île-de-France : codes départements + noms acceptés dans le champ "ville"
+# des offres (filtre appliqué côté client sur toutes les sources).
+IDF_DEPARTMENTS = ("75", "77", "78", "91", "92", "93", "94", "95")
+IDF_NAMES = ("paris", "île-de-france", "ile-de-france", "ile de france", "île de france")
+
+# ===========================================================================
+# Paramètres de localisation par source, pour chaque profil.
+# ===========================================================================
+# France Travail : dict fusionné dans les paramètres de la requête HTTP.
+#   region=11 = Île-de-France (code INSEE).
+# APEC : liste de codes "lieu" internes APEC (vide = toute la France ; le
+#   filtre Île-de-France est fait côté client pour le profil stage).
+# LinkedIn : une recherche par entrée de la liste (texte libre).
+
+# ===========================================================================
+# Outils de filtrage communs
+# ===========================================================================
+_VIE_ACRONYM_RE = re.compile(r"\bVIE\b")
+_DURATION_RANGE_RE = re.compile(r"(\d{1,2})\s*(?:à|a|-)\s*(\d{1,2})\s*mois", re.IGNORECASE)
 _keyword_pattern_cache = {}
 
 
 def _keyword_pattern(keywords):
-    """Compile (et met en cache) un regex à limites de mots pour une liste
-    de mots-clés. Nécessaire pour des mots courts et ambigus comme "pam"
-    (sinon il matcherait "pamplemousse", "Pamela"...)."""
+    """Regex à limites de mots, mis en cache. Nécessaire pour des mots
+    courts comme "pam", "soc" ou "ssi" (sinon "société", "Pamela"...)."""
     key = tuple(keywords)
     if key not in _keyword_pattern_cache:
         pattern = "|".join(r"\b" + re.escape(kw) + r"\b" for kw in keywords)
@@ -133,24 +185,102 @@ def _keyword_pattern(keywords):
 
 
 def _contains_any_keyword(text, keywords):
-    return bool(_keyword_pattern(keywords).search(text))
+    return bool(_keyword_pattern(keywords).search(text or ""))
 
 
-def is_relevant(title, description=""):
-    """Applique les filtres INCLUDE/EXCLUDE sur une offre normalisée."""
-    title = title or ""
-    text = f"{title} {description or ''}"
+def extract_duration_months(text):
+    """Durées (en mois) mentionnées dans le texte. "4 à 6 mois" donne
+    [4, 6] : il suffit qu'une durée soit dans la fourchette visée."""
+    if not text:
+        return []
+    durations = []
+    for a, b in _DURATION_RANGE_RE.findall(text):
+        durations += [int(a), int(b)]
+    for m in re.finditer(r"(\d{1,2})\s*mois", text, re.IGNORECASE):
+        durations.append(int(m.group(1)))
+    return durations
 
-    if not _contains_any_keyword(text, INCLUDE_KEYWORDS):
+
+def is_in_ile_de_france(city):
+    """True si le champ ville ressemble à l'Île-de-France. Un champ vide
+    est accepté (la source a déjà filtré côté serveur, ou ne le précise
+    pas) : mieux vaut un faux positif qu'un raté."""
+    if not city or not city.strip():
+        return True
+    c = city.lower()
+    if any(name in c for name in IDF_NAMES):
+        return True
+    return bool(re.search(r"(?<!\d)(" + "|".join(IDF_DEPARTMENTS) + r")(?!\d)", c))
+
+
+def is_relevant_pam(offer):
+    title = offer.get("title") or ""
+    text = f"{title} {offer.get('description') or ''}"
+    if not _contains_any_keyword(text, PAM_INCLUDE_KEYWORDS):
         return False
-
-    if _contains_any_keyword(title, EXCLUDE_TITLE_KEYWORDS):
+    if _contains_any_keyword(title, PAM_EXCLUDE_TITLE_KEYWORDS):
         return False
-
-    if _contains_any_keyword(text, EXCLUDE_ANYWHERE_KEYWORDS):
+    if _contains_any_keyword(text, PAM_EXCLUDE_ANYWHERE_KEYWORDS):
         return False
-
     if _VIE_ACRONYM_RE.search(title):
         return False
-
     return True
+
+
+def is_relevant_stage(offer):
+    title = offer.get("title") or ""
+    description = offer.get("description") or ""
+    text = f"{title} {description}"
+    if not _contains_any_keyword(text, STAGE_INCLUDE_KEYWORDS):
+        return False
+    if _contains_any_keyword(text, STAGE_EXCLUDE_ANYWHERE_KEYWORDS):
+        return False
+    if _VIE_ACRONYM_RE.search(title):
+        return False
+    durations = extract_duration_months(f"{title} {description}")
+    if durations and not any(
+        STAGE_MIN_DURATION_MONTHS <= d <= STAGE_MAX_DURATION_MONTHS for d in durations
+    ):
+        return False
+    if not is_in_ile_de_france(offer.get("city")):
+        return False
+    return True
+
+
+# ===========================================================================
+# Définition des profils (utilisée par main.py et les sources)
+# ===========================================================================
+PROFILES = [
+    {
+        "name": "cdi_pam",
+        "label": "CDI PAM / CyberArk",
+        "webhook_env": "DISCORD_WEBHOOK_URL",
+        "contract": "cdi",
+        "search_terms": PAM_SEARCH_TERMS,
+        "is_relevant": is_relevant_pam,
+        "france_travail_params": {},
+        "apec_lieux": [],
+        "linkedin_locations": ["France", "Switzerland", "Luxembourg"],
+    },
+    {
+        "name": "stage_pfe",
+        "label": "Stage PFE cyber IDF",
+        "webhook_env": "DISCORD_WEBHOOK_URL_STAGE",
+        "contract": "stage",
+        "search_terms": STAGE_SEARCH_TERMS,
+        "is_relevant": is_relevant_stage,
+        "france_travail_params": {"region": "11"},  # Île-de-France
+        "apec_lieux": [],
+        "linkedin_locations": ["Île-de-France, France"],
+    },
+]
+
+
+# Indices de stage dans un titre. Utilisé par France Travail (pas de type de
+# contrat "Stage" dans son API) et LinkedIn (filtre f_JT=I peu fiable en
+# anonyme) pour le profil stage.
+INTERNSHIP_TITLE_HINTS = ("stage", "stagiaire", "intern", "internship", "pfe")
+
+
+def looks_like_internship(title):
+    return _contains_any_keyword(title, INTERNSHIP_TITLE_HINTS)

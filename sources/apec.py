@@ -10,6 +10,7 @@ sans session ni cookie :
     Content-Type: application/json
     body: voir _build_search_body() ci-dessous
 
+Le type de contrat dépend du profil (config.PROFILES) : "cdi" ou "stage".
 Le code typesContrat=101888 correspond à "CDI" dans le référentiel APEC
 (597171 = Stage, 101887 = CDD, 101889 = Intérim). À re-vérifier si APEC
 change son référentiel et que les résultats deviennent vides ou
@@ -21,14 +22,13 @@ import time
 
 import requests
 
-from config import APEC_LOCATION_FILTER, APEC_SEARCH_TERMS
 
 logger = logging.getLogger(__name__)
 
 SEARCH_URL = "https://www.apec.fr/cms/webservices/rechercheOffre"
 DETAIL_URL_TEMPLATE = "https://www.apec.fr/candidat/recherche-emploi.html/emploi/detail-offre/{numero}"
 
-CDI_TYPE_CONTRAT = 101888
+CONTRACT_CODES = {"cdi": 101888, "stage": 597171}
 
 HEADERS = {
     "User-Agent": (
@@ -45,12 +45,12 @@ MAX_RESULTS_PER_TERM = 200  # garde-fou anti-boucle infinie
 REQUEST_DELAY_SECONDS = 1.0  # délai raisonnable entre requêtes
 
 
-def _build_search_body(mots_cles, start_index):
+def _build_search_body(mots_cles, start_index, lieux, contract_code):
     return {
-        "lieux": APEC_LOCATION_FILTER,
+        "lieux": lieux,
         "fonctions": [],
         "statutPoste": [],
-        "typesContrat": [CDI_TYPE_CONTRAT],
+        "typesContrat": [contract_code],
         "typesConvention": [],
         "niveauxExperience": [],
         "idsEtablissement": [],
@@ -67,12 +67,12 @@ def _build_search_body(mots_cles, start_index):
     }
 
 
-def _search_one_term(mots_cles):
+def _search_one_term(mots_cles, lieux, contract_code):
     offers_by_id = {}
     start = 0
 
     while start < MAX_RESULTS_PER_TERM:
-        body = _build_search_body(mots_cles, start)
+        body = _build_search_body(mots_cles, start, lieux, contract_code)
         resp = requests.post(SEARCH_URL, json=body, headers=HEADERS, timeout=20)
 
         if resp.status_code == 429:
@@ -95,13 +95,15 @@ def _search_one_term(mots_cles):
     return offers_by_id
 
 
-def fetch_offers():
+def fetch_offers(profile):
+    lieux = profile.get("apec_lieux") or []
+    contract_code = CONTRACT_CODES[profile["contract"]]
     all_offers = {}
-    for term in APEC_SEARCH_TERMS:
+    for term in profile["search_terms"]:
         if not term or not term.strip():
             continue
         try:
-            all_offers.update(_search_one_term(term))
+            all_offers.update(_search_one_term(term, lieux, contract_code))
         except Exception:
             logger.exception("APEC: échec de la recherche pour le terme %r", term)
         time.sleep(REQUEST_DELAY_SECONDS)

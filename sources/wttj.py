@@ -28,6 +28,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def fetch_offers():
+def fetch_offers(profile=None):
     logger.info("WTTJ: source non implémentée (voir docstring du module), retour liste vide")
     return []

@@ -1,4 +1,4 @@
-name: Veille CDI consultant PAM CyberArk
+name: Veille CDI PAM + stages PFE cyber
 
 on:
   schedule:
@@ -32,6 +32,7 @@ jobs:
           FRANCE_TRAVAIL_CLIENT_ID: ${{ secrets.FRANCE_TRAVAIL_CLIENT_ID }}
           FRANCE_TRAVAIL_CLIENT_SECRET: ${{ secrets.FRANCE_TRAVAIL_CLIENT_SECRET }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          DISCORD_WEBHOOK_URL_STAGE: ${{ secrets.DISCORD_WEBHOOK_URL_STAGE }}
         run: python main.py
 
       - name: Commit seen_offers.json si modifié

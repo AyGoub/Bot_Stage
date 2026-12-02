@@ -1,10 +1,14 @@
 """
-Bot de veille CDI — Consultant PAM / CyberArk (France, Suisse, Luxembourg).
+Bot de veille d'offres cybersécurité, multi-profils (voir config.PROFILES) :
+  - CDI consultant PAM / CyberArk (France, Suisse, Luxembourg)
+  - Stage PFE cybersécurité 6 mois (Île-de-France)
 
-Orchestration : interroge chaque source, filtre les offres pertinentes,
-déduplique via seen_offers.json, et notifie les nouveautés sur Discord.
+Orchestration : pour chaque profil, interroge chaque source, filtre les
+offres pertinentes, déduplique via seen_offers.json, et notifie les
+nouveautés dans le salon Discord du profil.
 """
 import logging
+import os
 import sys
 
 try:
@@ -14,7 +18,7 @@ except ImportError:
     pass
 
 import notifier
-from config import is_relevant
+from config import PROFILES
 from sources import apec, france_travail, linkedin, wttj
 from storage import load_seen, mark_seen, save_seen
 
@@ -35,42 +39,55 @@ SOURCES = [
 ]
 
 
-def collect_offers():
+def collect_offers(profile):
     all_offers = []
     for name, fetch_fn in SOURCES:
         try:
-            offers = fetch_fn()
-            logger.info("%s: %d offre(s) récupérée(s)", name, len(offers))
+            offers = fetch_fn(profile)
+            logger.info("[%s] %s: %d offre(s) récupérée(s)", profile["name"], name, len(offers))
             all_offers.extend(offers)
         except Exception:
-            logger.exception("%s: échec de la récupération, source ignorée pour ce run", name)
+            logger.exception("[%s] %s: échec de la récupération, source ignorée pour ce run",
+                             profile["name"], name)
     return all_offers
 
 
-def main():
-    seen = load_seen()
-    offers = collect_offers()
+def run_profile(profile, seen):
+    """Traite un profil. Retourne le nombre d'offres notifiées."""
+    if not os.environ.get(profile["webhook_env"]):
+        logger.warning("[%s] %s non configuré : profil ignoré pour ce run",
+                       profile["name"], profile["webhook_env"])
+        return 0
 
-    relevant = [o for o in offers if is_relevant(o.get("title", ""), o.get("description", ""))]
-    logger.info("%d offre(s) pertinente(s) sur %d récupérée(s) au total", len(relevant), len(offers))
+    offers = collect_offers(profile)
+    relevant = [o for o in offers if profile["is_relevant"](o)]
+    logger.info("[%s] %d offre(s) pertinente(s) sur %d récupérée(s)",
+                profile["name"], len(relevant), len(offers))
 
     new_count = 0
-    seen_changed = False
     for offer in relevant:
         if offer["id"] in seen:
             continue
         try:
-            notifier.send_offer(offer)
+            notifier.send_offer(offer, profile)
         except Exception:
-            logger.exception("Échec de la notification Discord pour %s, retentée au prochain run", offer["id"])
+            logger.exception("[%s] Échec de la notification Discord pour %s, retentée au prochain run",
+                             profile["name"], offer["id"])
             continue
         mark_seen(seen, offer["id"])
-        seen_changed = True
         new_count += 1
+    return new_count
 
-    if seen_changed:
+
+def main():
+    seen = load_seen()
+    total_new = 0
+    for profile in PROFILES:
+        total_new += run_profile(profile, seen)
+
+    if total_new:
         save_seen(seen)
-        logger.info("seen_offers.json mis à jour : %d nouvelle(s) offre(s) notifiée(s)", new_count)
+        logger.info("seen_offers.json mis à jour : %d nouvelle(s) offre(s) notifiée(s)", total_new)
     else:
         logger.info("Aucune nouvelle offre pertinente cette fois-ci")
 
